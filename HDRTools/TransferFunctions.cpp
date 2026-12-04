@@ -32,7 +32,7 @@ static const double alpha=1.09929682680944,alpham1=alpha-1.0,ialpha=1.0/alpha;
 static const double beta=0.018053968510807;
 static const double alpha2=267.84,beta2=0.0003024,ialpha2=1.0/alpha2;
 static const double coeff_i12=1.0/12.0,coeff_i3=1.0/3.0,coeff_i45=1.0/0.45;
-static const double coeff_i24=1.0/2.404,coeff_i59=1.0/59.5208;
+static const double coeff_i24=1.0/2.40,coeff_i59=1.0/59.5208;
 static const double a=0.17883277;
 static const double b=1.0-4.0*a,c=0.5-a*log(4.0*a),ia=1.0/a;
 static double lm1=1.2-1.0,ilm1=(1.0/1.2)-1.0;
@@ -79,33 +79,35 @@ double OETF(double x)
 
 double EOTF(double x)
 {
-	return(pow(x,2.404));
+	return(pow(x,2.40));
 }
 
 double PQ_OOTF(double x)
 {
 	if (x<=beta2) x*=alpha2;
 	else x=pow(59.5208*x,0.45)*alpha-alpham1;
-	return(pow(x,2.404)*0.01);
+	return(pow(x,2.40)*0.01);
 }
 
 double PQ_OOTF_Inv(double x)
 {
-	x=pow(100.0*x,coeff_i24);
-	if (x<=alpha2*beta2) return(x*ialpha2);
-	else return(pow(((x+alpham1))*ialpha,coeff_i45)*coeff_i59);
+	const double x0=pow(100.0*x,coeff_i24);
+
+	if (x0<=alpha2*beta2) return(x0*ialpha2);
+	else return(pow(((x0+alpham1))*ialpha,coeff_i45)*coeff_i59);
 }
 
 double PQ_EOTF(double x)
 {
-	double x0;
+	const double x0=pow(x,im2);
 
-	x0=pow(x,im2);
 	if (x0<=c1) return(0.0);
 	else return(pow((x0-c1)/(c2-c3*x0),im1));
 }
 
 double PQ_inv_EOTF(double x)
 {
-	return(pow((c1+c2*pow(x,m1))/(1+c3*pow(x,m1)),m2));
+	const double x0=pow(x,m1);
+
+	return(pow((c1+c2*x0)/(1+c3*x0),m2));
 }

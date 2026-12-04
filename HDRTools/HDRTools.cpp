@@ -28654,7 +28654,7 @@ PVideoFrame __stdcall ConvertLinearRGBtoYUV_BT2446_A_HDRtoSDR::GetFrame(int n, I
 **                            ConverXYZ_BT2446_C_HDRtoSDR                                 **
 ********************************************************************************************
 */
-double ConverXYZ_BT2446_C_HDRtoSDR::fdico(double a,double b,double k1,double x)
+__forceinline double ConverXYZ_BT2446_C_HDRtoSDR::fdico(double a,double b,double k1,double x)
 {
 	return(b-k1*(1.0-x)*Yhdr_ip*(log(a-x)-log(1.0-x)));
 }

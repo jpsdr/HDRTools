@@ -30,8 +30,8 @@ static const double c3=18.6875;
 
 static const double alpha=1.09929682680944,alpham1=alpha-1.0,ialpha=1.0/alpha;
 static const double beta=0.018053968510807;
-static const double alpha2=267.84,beta2=0.0003024,ialpha2=1.0/alpha2;
-static const double coeff_i12=1.0/12.0,coeff_i3=1.0/3.0,coeff_i45=1.0/0.45;
+static const double alpha2=59.5208*4.5,beta2=beta/59.5208,ialpha2=1.0/alpha2;
+static const double coeff_i12=1.0/12.0,coeff_i3=1.0/3.0,coeff_i45=1.0/0.45,coeff_i4_5=1.0/4.5;
 static const double coeff_i24=1.0/2.40,coeff_i59=1.0/59.5208;
 static const double a=0.17883277;
 static const double b=1.0-4.0*a,c=0.5-a*log(4.0*a),ia=1.0/a;
@@ -67,7 +67,7 @@ double HLG_inv_OOTF(double x)
 
 double inv_OETF(double x)
 {
-	if (x<(beta*4.5)) return(x*coeff_i45);
+	if (x<(beta*4.5)) return(x*coeff_i4_5);
 	else return(pow(((x+alpham1))*ialpha,coeff_i45));
 }
 

@@ -12653,14 +12653,22 @@ static void Convert_RGBPS_HDRtoSDR_BT2446_C_1(const MT_Data_Info_HDRTools &mt_da
 
 		for(int32_t j=0; j<w; j++)
 		{
-			const float yhdr=srcY[j]*hdrScale;
-			const float iyhdr=(yhdr==0.0f)?0.0f:1.0f/srcY[j];
+			if (srcY[j]==0.0f)
+			{
+				dstX[j]=0.0f;
+				dstY[j]=0.0f;
+				dstZ[j]=0.0f;
+			}
+			else
+			{
+				const float yhdr=srcY[j]*hdrScale;
+				const float ysdr=(yhdr<Yhdrip)?(k1*yhdr)*iLsdr:(k4+k2*logf(yhdr*iYhdrip-k3))*iLsdr;
+				const float iyhdr=ysdr/srcY[j];
 
-			const float ysdr=(yhdr<Yhdrip)?(k1*yhdr)*iLsdr:(k4+k2*logf(yhdr*iYhdrip-k3))*iLsdr;
-
-			dstX[j]=srcX[j]*iyhdr*ysdr;
-			dstY[j]=ysdr;
-			dstZ[j]=srcZ[j]*iyhdr*ysdr;
+				dstX[j]=srcX[j]*iyhdr;
+				dstY[j]=ysdr;
+				dstZ[j]=srcZ[j]*iyhdr;
+			}
 		}
 		srcX_+=src_pitch_X;
 		srcY_+=src_pitch_Y;

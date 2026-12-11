@@ -35,11 +35,11 @@
 
 // Define all types necessary for interfacing with avisynth.dll
 #include <stdint.h>
-//#include <stdbool.h>
 #ifdef __cplusplus
   #include <cstddef>
   #include <cstdarg>
 #else
+  #include <stdbool.h>
   #include <stddef.h>
   #include <stdarg.h>
 #endif

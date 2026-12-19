@@ -1,24 +1,26 @@
 /*
- *  ThreadpoolInterface
+ *  Threadpool
  *
- *  Allow to use the threadpool, kind of API.
- *  Copyright (C) 2017 JPSDR
- *	
- *  ThreadpoolInterface is free software; you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation; either version 2, or (at your option)
- *  any later version.
- *   
- *  ThreadpoolInterface is distributed in the hope that it will be useful,
+ *  Create and manage a threadpool.
+ *  Copyright (C) 2017-2026 JPSDR
+ *
+ *  This library is free software; you can redistribute it and/or
+ *  modify it under the terms of the GNU Lesser General Public
+ *  License as published by the Free Software Foundation; either
+ *  version 2.1 of the License, or (at your option) any later version.
+ *
+ *  This library is distributed in the hope that it will be useful,
  *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- *  GNU General Public License for more details.
- *   
- *  You should have received a copy of the GNU General Public License
- *  along with GNU Make; see the file COPYING.  If not, write to
- *  the Free Software Foundation, 675 Mass Ave, Cambridge, MA 02139, USA. 
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ *  Lesser General Public License for more details.
  *
+ *  You should have received a copy of the GNU Lesser General Public
+ *  License along with this library. If not, see
+ *  <https://www.gnu.org/licenses/>.
+ *
+ *  SPDX-License-Identifier: LGPL-2.1-or-later
  */
+
 
 #ifndef __ThreadPoolInterface_H__
 #define __ThreadPoolInterface_H__
@@ -28,7 +30,14 @@
 
 #include "./ThreadPoolDef.h"
 
-#define THREADPOOLINTERFACE_VERSION "ThreadPoolInterface 1.12.1"
+#if defined(_MSC_VER) && (_MSC_VER<1700)
+typedef volatile bool atomic_bool;
+#else
+#include <atomic>
+typedef std::atomic<bool> atomic_bool;
+#endif
+
+#define THREADPOOLINTERFACE_VERSION "ThreadPoolInterface 1.13.0"
 
 class ThreadPoolInterface;
  
@@ -67,15 +76,15 @@ class ThreadPoolInterface
 	bool CreatePool(uint8_t num);
 	bool DeletePool(uint8_t num);
 	bool RemovePool(uint8_t num);	
-	bool AllocateThreads(uint8_t thread_number,uint8_t offset_core,uint8_t offset_ht,bool UseMaxPhysCore,
+	bool AllocateThreads(uint8_t thread_number,uint16_t offset_core,uint8_t offset_ht,bool UseMaxPhysCore,
 		bool SetAffinity,bool sleep,ThreadLevelName priority,int8_t nPool);
-	bool AllocateThreads(uint8_t thread_number,uint8_t offset_core,uint8_t offset_ht,bool UseMaxPhysCore,
+	bool AllocateThreads(uint8_t thread_number,uint16_t offset_core,uint8_t offset_ht,bool UseMaxPhysCore,
 		bool SetAffinity,bool sleep,int8_t nPool)
 		{return(AllocateThreads(thread_number,offset_core,offset_ht,UseMaxPhysCore,SetAffinity,sleep,
 			NormalThreadLevel,nPool));}
 	bool GetUserId(uint32_t &UserId);
 	bool RemoveUserId(uint32_t UserId);
-	bool ChangeThreadsAffinity(uint8_t offset_core,uint8_t offset_ht,bool UseMaxPhysCore,bool SetAffinity,int8_t nPool);
+	bool ChangeThreadsAffinity(uint16_t offset_core,uint8_t offset_ht,bool UseMaxPhysCore,bool SetAffinity,int8_t nPool);
 	bool ChangeThreadsLevel(ThreadLevelName priority,int8_t nPool);
 	bool DeAllocateUserThreads(uint32_t UserId,bool check);
 	bool DeAllocatePoolThreads(uint8_t nPool,bool check);
@@ -118,18 +127,18 @@ class ThreadPoolInterface
 	int8_t GetPoolAllocated(uint32_t UserId);
 	int8_t GetPoolNumber(uint32_t UserId,int8_t idxPool);
 	int8_t GetPoolIndex(uint32_t UserId,int8_t nPool);
-	uint8_t GetLogicalCPUNumber(void);
-	uint8_t GetPhysicalCoreNumber(void);
+	uint16_t GetLogicalCPUNumber(void);
+	uint16_t GetPhysicalCoreNumber(void);
+	int8_t GetCurrentPoolCreated(void);
 	
 	protected :
 	
-	bool Status_Ok;
+	atomic_bool Status_Ok;
 	uint8_t NbrePool;
 	
 	public :
 
 	bool GetThreadPoolInterfaceStatus(void) {return(Status_Ok);}
-	int8_t GetCurrentPoolCreated(void) {return((Status_Ok) ? NbrePool:-1);}
 
 	protected :
 
@@ -138,10 +147,15 @@ class ThreadPoolInterface
 	CRITICAL_SECTION CriticalSection;
 	HANDLE ghMutexResources;
 	BOOL CSectionOk;
-	HANDLE JobsEnded[MAX_THREAD_POOL],ThreadPoolFree[MAX_THREAD_POOL];
+#ifdef THREADPOOL_WINDOWS10
+	volatile LONG *JobsEnded[MAX_THREAD_POOL];
+#else
+    HANDLE JobsEnded[MAX_THREAD_POOL];
+#endif
+	HANDLE ThreadPoolFree[MAX_THREAD_POOL];
 	std::vector<UserData> TabId;
 	HANDLE EndExclusive;
-	bool Error_Occured;
+	atomic_bool Error_Occured;
 
 	bool ThreadPoolRequested[MAX_THREAD_POOL],JobsRunning[MAX_THREAD_POOL];
 	bool ThreadPoolReleased[MAX_THREAD_POOL],ThreadWaitEnd[MAX_THREAD_POOL];

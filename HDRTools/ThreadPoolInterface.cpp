@@ -1,32 +1,43 @@
 /*
- *  ThreadpoolInterface
+ *  Threadpool
  *
- *  Allow to use the threadpool, kind of API.
- *  Copyright (C) 2017 JPSDR
- *	
- *  ThreadpoolInterface is free software; you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation; either version 2, or (at your option)
- *  any later version.
- *   
- *  ThreadpoolInterface is distributed in the hope that it will be useful,
+ *  Create and manage a threadpool.
+ *  Copyright (C) 2017-2026 JPSDR
+ *
+ *  This library is free software; you can redistribute it and/or
+ *  modify it under the terms of the GNU Lesser General Public
+ *  License as published by the Free Software Foundation; either
+ *  version 2.1 of the License, or (at your option) any later version.
+ *
+ *  This library is distributed in the hope that it will be useful,
  *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- *  GNU General Public License for more details.
- *   
- *  You should have received a copy of the GNU General Public License
- *  along with GNU Make; see the file COPYING.  If not, write to
- *  the Free Software Foundation, 675 Mass Ave, Cambridge, MA 02139, USA. 
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ *  Lesser General Public License for more details.
  *
+ *  You should have received a copy of the GNU Lesser General Public
+ *  License along with this library. If not, see
+ *  <https://www.gnu.org/licenses/>.
+ *
+ *  SPDX-License-Identifier: LGPL-2.1-or-later
  */
+
 
 #include "./ThreadPoolInterface.h"
 #include "./ThreadPool.h"
+
+#ifdef THREADPOOL_WINDOWS10
+    #pragma comment(lib,"Synchronization.lib")
+#endif
 
 #define myfree(ptr) if (ptr!=nullptr) { free(ptr); ptr=nullptr;}
 #define myCloseHandle(ptr) if (ptr!=nullptr) { CloseHandle(ptr); ptr=nullptr;}
 #define mydelete(ptr) if (ptr!=nullptr) { delete ptr; ptr=nullptr;}
 
+#ifdef THREADPOOL_WINDOWS10
+    #define myCloseJobsEnded(ptr) if (ptr!=nullptr) { free((void *)ptr); ptr=nullptr;}
+#else
+    #define myCloseJobsEnded(ptr) myCloseHandle(ptr)
+#endif
 
 static ThreadPool *ptrPool[MAX_THREAD_POOL];
 
@@ -146,7 +157,12 @@ bool ThreadPoolInterface::CreatePoolEvent(uint8_t num)
 	{
 		while((NbrePoolEvent<num) && ok)
 		{
+#ifdef THREADPOOL_WINDOWS10
+			JobsEnded[NbrePoolEvent]=(volatile LONG *)malloc(sizeof(LONG));
+			if (JobsEnded[NbrePoolEvent]!=nullptr) *JobsEnded[NbrePoolEvent]=1;
+#else
 			JobsEnded[NbrePoolEvent]=CreateEvent(NULL,TRUE,TRUE,NULL);
+#endif
 			ThreadPoolFree[NbrePoolEvent]=CreateEvent(NULL,TRUE,TRUE,NULL);
 			ok=ok && (JobsEnded[NbrePoolEvent]!=nullptr) && (ThreadPoolFree[NbrePoolEvent]!=nullptr);
 			NbrePoolEvent++;
@@ -173,7 +189,7 @@ void ThreadPoolInterface::FreeData(void)
 		for(i=NbrePoolEvent-1; i>=0; i--)
 		{
 			myCloseHandle(ThreadPoolFree[i]);
-			myCloseHandle(JobsEnded[i]);
+			myCloseJobsEnded(JobsEnded[i]);
 		}
 		NbrePoolEvent=0;
 	}
@@ -267,20 +283,27 @@ void ThreadPoolInterface::FreePool(void)
 ThreadPoolInterface::ThreadPoolInterface(void):CSectionOk(FALSE),Status_Ok(false),Error_Occured(false),
 	NbrePool(0),NbrePoolEvent(0),ghMutexResources(nullptr)
 {
-	CSectionOk=InitializeCriticalSectionAndSpinCount(&CriticalSection,0x00010000);
+	EndExclusive=nullptr;
+
+	CSectionOk=InitializeCriticalSectionAndSpinCount(&CriticalSection,4000);
 	if (CSectionOk==TRUE)
 	{
 		ghMutexResources=CreateMutex(NULL,FALSE,NULL);
-		if (ghMutexResources==nullptr)
+		EndExclusive=CreateEvent(NULL,TRUE,TRUE,NULL);
+
+		if ((ghMutexResources==nullptr) || (EndExclusive==nullptr))
 		{
+			myCloseHandle(ghMutexResources);
+			myCloseHandle(EndExclusive);
+
 			CSectionOk=FALSE;
 			DeleteCriticalSection(&CriticalSection);
 		}
 		else Status_Ok=true;
 	}
 
-	EndExclusive=nullptr;
 	ExclusiveMode=false;
+
 	TabId.clear();
 
 	for (uint8_t i=0; i<MAX_THREAD_POOL; i++)
@@ -309,8 +332,15 @@ ThreadPoolInterface::~ThreadPoolInterface(void)
 
 uint8_t ThreadPoolInterface::GetThreadNumber(uint8_t thread_number,bool logical)
 {
-	if ((!Status_Ok) || (NbrePool==0)) return(0);
-	else return(ptrPool[0]->GetThreadNumber(thread_number,logical));
+    if (!CSectionOk) return(0);
+
+    EnterCriticalSection(&CriticalSection);
+
+    const uint8_t out = (Status_Ok && (NbrePool>0)) ? ptrPool[0]->GetThreadNumber(thread_number,logical):0;
+
+    LeaveCriticalSection(&CriticalSection);
+
+    return(out);
 }
 
 
@@ -380,7 +410,7 @@ int16_t ThreadPoolInterface::AddPool(uint8_t num)
 	
 	WaitForSingleObject(ghMutexResources,INFINITE);
 
-	if ((!Status_Ok) || Error_Occured || ((NbrePool+num)>=MAX_THREAD_POOL)) 
+	if ((!Status_Ok) || Error_Occured || ((NbrePool+num)>MAX_THREAD_POOL)) 
 	{
 		ReleaseMutex(ghMutexResources);
 		return(-1);
@@ -484,22 +514,35 @@ bool ThreadPoolInterface::DeletePool(uint8_t num)
 					}
 				}
 			}
+
+			ThreadPoolRequested[CurrentNum]=false;
+			JobsRunning[CurrentNum]=false;
+			ThreadPoolReleased[CurrentNum]=false;
+			ThreadWaitEnd[CurrentNum]=false;
 			ThreadPoolUserId[CurrentNum]=0;
-			ThreadPoolWaitFree[CurrentNum--]=false;
+			ThreadPoolWaitFree[CurrentNum]=false;
+
+			CurrentNum--;
 			NbrePool--;
 		}
 	}
 	
 	CurrentNum=(int16_t)CurrentPool-1;
 	for(uint8_t i=0; i<num; i++)
-		mydelete(ptrPool[CurrentNum--]);
+	{
+		mydelete(ptrPool[CurrentNum]);
+		CurrentNum--;
+	}
 	
 	CurrentNum=(int16_t)CurrentPool-1;
 	for(uint8_t i=0; i<num; i++)
 	{
 		myCloseHandle(ThreadPoolFree[CurrentNum]);
-		myCloseHandle(JobsEnded[CurrentNum--]);
+		myCloseJobsEnded(JobsEnded[CurrentNum]);
+		CurrentNum--;
 	}
+	
+	NbrePoolEvent-=num;
 	
 	LeaveCriticalSection(&CriticalSection);
 	ReleaseMutex(ghMutexResources);
@@ -544,7 +587,7 @@ bool ThreadPoolInterface::RemovePool(uint8_t num)
 
 	mydelete(ptrPool[num]);
 	myCloseHandle(ThreadPoolFree[num]);
-	myCloseHandle(JobsEnded[num]);
+	myCloseJobsEnded(JobsEnded[num]);
 	
 	if (num<(NbrePool-1))
 	{
@@ -584,7 +627,19 @@ bool ThreadPoolInterface::RemovePool(uint8_t num)
 	}
 	
 	NbrePool--;
-	
+	NbrePoolEvent--;
+
+	ptrPool[NbrePool]=nullptr;
+	ThreadPoolFree[NbrePool]=nullptr;
+	JobsEnded[NbrePool]=nullptr;
+
+	ThreadPoolRequested[NbrePool]=false;
+	JobsRunning[NbrePool]=false;
+	ThreadPoolReleased[NbrePool]=false;
+	ThreadWaitEnd[NbrePool]=false;
+	ThreadPoolUserId[NbrePool]=0;
+	ThreadPoolWaitFree[NbrePool]=false;
+
 	LeaveCriticalSection(&CriticalSection);
 	ReleaseMutex(ghMutexResources);
 	
@@ -592,7 +647,7 @@ bool ThreadPoolInterface::RemovePool(uint8_t num)
 }
 
 
-bool ThreadPoolInterface::AllocateThreads(uint8_t thread_number,uint8_t offset_core,uint8_t offset_ht,
+bool ThreadPoolInterface::AllocateThreads(uint8_t thread_number,uint16_t offset_core,uint8_t offset_ht,
 	bool UseMaxPhysCore,bool SetAffinity,bool sleep,ThreadLevelName priority,int8_t nPool)
 {
 	if ((!Status_Ok) || Error_Occured || (thread_number==0) || (nPool<-1)) return(false);
@@ -622,7 +677,13 @@ bool ThreadPoolInterface::AllocateThreads(uint8_t thread_number,uint8_t offset_c
 				while (JobsRunning[i])
 				{
 					LeaveCriticalSection(&CriticalSection);
+#ifdef THREADPOOL_WINDOWS10
+					const LONG running=0;
+					if (WaitOnAddress(JobsEnded[i],(PVOID)&running,sizeof(LONG),INFINITE)==FALSE)
+						Sleep(1);
+#else
 					WaitForSingleObject(JobsEnded[i],INFINITE);
+#endif
 					EnterCriticalSection(&CriticalSection);
 					if ((!Status_Ok) || Error_Occured)
 					{
@@ -653,7 +714,13 @@ bool ThreadPoolInterface::AllocateThreads(uint8_t thread_number,uint8_t offset_c
 			while (JobsRunning[nPool])
 			{
 				LeaveCriticalSection(&CriticalSection);
+#ifdef THREADPOOL_WINDOWS10
+				const LONG running=0;
+				if (WaitOnAddress(JobsEnded[nPool],(PVOID)&running,sizeof(LONG),INFINITE)==FALSE)
+					Sleep(1);
+#else
 				WaitForSingleObject(JobsEnded[nPool],INFINITE);
+#endif
 				EnterCriticalSection(&CriticalSection);
 				if ((!Status_Ok) || Error_Occured)
 				{
@@ -750,7 +817,7 @@ bool ThreadPoolInterface::GetUserId(uint32_t &UserId)
 }
 
 
-bool ThreadPoolInterface::ChangeThreadsAffinity(uint8_t offset_core,uint8_t offset_ht,bool UseMaxPhysCore,bool SetAffinity,int8_t nPool)
+bool ThreadPoolInterface::ChangeThreadsAffinity(uint16_t offset_core,uint8_t offset_ht,bool UseMaxPhysCore,bool SetAffinity,int8_t nPool)
 {
 	if ((!Status_Ok) || Error_Occured || (nPool<-1)) return(false);
 
@@ -942,15 +1009,38 @@ bool ThreadPoolInterface::RemoveUserId(uint32_t UserId)
 		{
 			while (ThreadPoolRequested[nPool])
 			{
+				HANDLE h;
+				HANDLE hProcess=GetCurrentProcess();
+
+				if (DuplicateHandle(hProcess,ThreadPoolFree[nPool],
+					hProcess,&h,0,FALSE,DUPLICATE_SAME_ACCESS)==FALSE)
+				{
+					LeaveCriticalSection(&CriticalSection);
+					return(false);
+				}
+
 				LeaveCriticalSection(&CriticalSection);
-				WaitForSingleObject(ThreadPoolFree[nPool],INFINITE);
+				const DWORD resultWait=WaitForSingleObject(h,100);
+				CloseHandle(h);
 				EnterCriticalSection(&CriticalSection);
+
+				if (resultWait==WAIT_FAILED)
+				{
+					LeaveCriticalSection(&CriticalSection);
+					return(false);
+				}
+
 				index=GetUserIdIndex(UserId);
 				if ((!Status_Ok) || (index==-1))
 				{
 					LeaveCriticalSection(&CriticalSection);
 					return(false);
 				}
+
+				nPool=TabId[index].UsedPool[j];
+
+				if ((nPool<0) || (nPool>=(int8_t)NbrePool) || (ThreadPoolUserId[nPool]!=UserId))
+					break;
 			}
 		}
 	}
@@ -992,10 +1082,6 @@ bool ThreadPoolInterface::DeAllocateUserThreads(uint32_t UserId,bool check)
 
 	memcpy(UsedPool,(void *)TabId[index].UsedPool,sizeof(UsedPool));
 
-	std::vector<UserData>::iterator it=TabId.begin()+(std::vector<UserData>::size_type)index;
-
-	TabId.erase(it);
-
 	const std::vector<UserData>::size_type NbreUsers=TabId.size();
 
 	bool ok=true;
@@ -1009,8 +1095,13 @@ bool ThreadPoolInterface::DeAllocateUserThreads(uint32_t UserId,bool check)
 			if ((nPool>=0) && (nPool<(int8_t)NbrePool) && (ThreadPoolUserId[nPool]==UserId))
 			{
 				for (std::vector<UserData>::size_type j=0; j<NbreUsers; j++)
-					for(int8_t k=0; k<MAX_THREAD_POOL; k++)
-						ok=ok && (TabId[j].UsedPool[k]!=nPool);
+				{
+					if (TabId[j].UserId!=UserId)
+					{
+						for(int8_t k=0; k<MAX_THREAD_POOL; k++)
+							ok=ok && (TabId[j].UsedPool[k]!=nPool);
+					}
+				}
 			}
 		}
 	}
@@ -1023,6 +1114,16 @@ bool ThreadPoolInterface::DeAllocateUserThreads(uint32_t UserId,bool check)
 
 			if ((nPool>=0) && (nPool<(int8_t)NbrePool) && (ThreadPoolUserId[nPool]==UserId)) FreePool(nPool);
 		}
+	}
+
+	index=GetUserIdIndex(UserId);
+
+	if (index!=-1)
+	{
+		std::vector<UserData>::iterator it=TabId.begin()+
+			(std::vector<UserData>::size_type)index;
+
+		TabId.erase(it);
 	}
 
 	LeaveCriticalSection(&CriticalSection);
@@ -1434,6 +1535,7 @@ bool ThreadPoolInterface::ReleaseThreadPool(uint32_t UserId,bool sleep)
 		return(false);
 	}
 
+
 	bool ok=true;
 
 	for (int8_t i=0; i<MAX_THREAD_POOL; i++)
@@ -1441,14 +1543,17 @@ bool ThreadPoolInterface::ReleaseThreadPool(uint32_t UserId,bool sleep)
 		int8_t nPool=TabId[index].UsedPool[i];
 
 		if ((nPool>=0) && (nPool<(int8_t)NbrePool) && (ThreadPoolUserId[nPool]==UserId))
-			ok=ok && ReleaseThreadPoolCore(UserId,index,sleep,nPool,i);
+			ok=ReleaseThreadPoolCore(UserId,index,sleep,nPool,i) && ok;
 
 		index=GetUserIdIndex(UserId);
-		if ((!Status_Ok) || (index==-1) || (TabId[index].NbrePool==0))
+
+		if ((!Status_Ok) || (index==-1))
 		{
 			ok=false;
 			break;
 		}
+
+		if (TabId[index].NbrePool==0) break;
 	}
 
 	LeaveCriticalSection(&CriticalSection);
@@ -1473,7 +1578,7 @@ bool ThreadPoolInterface::ReleaseThreadPool(uint32_t UserId,bool sleep,int8_t id
 
 	int8_t nPool=TabId[index].UsedPool[idxPool];
 
-	if ((nPool<-1) || (nPool>=(int8_t)NbrePool) || (ThreadPoolUserId[nPool]!=UserId))
+	if ((nPool<-1) || (nPool>=(int8_t)NbrePool))
 	{
 		LeaveCriticalSection(&CriticalSection);
 		return(false);
@@ -1483,6 +1588,12 @@ bool ThreadPoolInterface::ReleaseThreadPool(uint32_t UserId,bool sleep,int8_t id
 	{
 		LeaveCriticalSection(&CriticalSection);
 		return(true);
+	}
+
+	if (ThreadPoolUserId[nPool]!=UserId)
+	{
+		LeaveCriticalSection(&CriticalSection);
+		return(false);
 	}
 
 	bool ok=ReleaseThreadPoolCore(UserId,index,sleep,nPool,idxPool);
@@ -1503,17 +1614,29 @@ bool ThreadPoolInterface::ReleaseThreadPoolCore(uint32_t UserId,int32_t index,bo
 	{
 		while (JobsRunning[nPool])
 		{
+#ifdef THREADPOOL_WINDOWS10
+			volatile LONG *h=JobsEnded[nPool];
+#else
 			HANDLE h=JobsEnded[nPool];
-			
+#endif
+
 			LeaveCriticalSection(&CriticalSection);
+#ifdef THREADPOOL_WINDOWS10
+			const LONG running=0;
+			if (WaitOnAddress(h,(PVOID)&running,sizeof(LONG),INFINITE)==FALSE)
+				Sleep(1);
+#else
 			WaitForSingleObject(h,INFINITE);
+#endif
 			EnterCriticalSection(&CriticalSection);
+
 			index=GetUserIdIndex(UserId);
 			if ((!Status_Ok) || (index==-1) || (TabId[index].NbrePool==0))
-			{
-				ThreadPoolReleased[nPool]=false;				
 				return(false);
-			}
+
+			nPool=TabId[index].UsedPool[idxPool];
+			if ((nPool<0) || (nPool>=(int8_t)NbrePool) || (ThreadPoolUserId[nPool]!=UserId))
+				return(false);
 		}
 		ThreadPoolRequested[nPool]=false;
 		out=ptrPool[nPool]->ReleaseThreadPool(sleep);
@@ -1561,6 +1684,10 @@ bool ThreadPoolInterface::StartThreads(uint32_t UserId)
 
 	LeaveCriticalSection(&CriticalSection);
 
+#ifdef THREADPOOL_WINDOWS10
+    if (!ok) WaitThreadsEnd(UserId);
+#endif
+
 	return(ok);
 }
 
@@ -1595,22 +1722,45 @@ bool ThreadPoolInterface::StartThreads(uint32_t UserId,int8_t idxPool)
 }
 
 
+#ifdef THREADPOOL_WINDOWS10
 bool ThreadPoolInterface::StartThreadsCore(int8_t nPool)
 {
-	if ((!ThreadPoolRequested[nPool]) || ThreadPoolReleased[nPool] || ThreadWaitEnd[nPool] || ThreadPoolWaitFree[nPool]) return(false);
+    if ((!ThreadPoolRequested[nPool]) || ThreadPoolReleased[nPool] || ThreadWaitEnd[nPool] || ThreadPoolWaitFree[nPool]) return(false);
 
-	if (JobsRunning[nPool]) return(true);
+    if (JobsRunning[nPool]) return(true);
 
-	bool out=ptrPool[nPool]->StartThreads();
+    bool out=ptrPool[nPool]->StartThreads();
 
-	if (out)
-	{
-		JobsRunning[nPool]=true;
-		ResetEvent(JobsEnded[nPool]);
-	}
+    if (out)
+    {
+        JobsRunning[nPool]=true;
+        InterlockedExchange(JobsEnded[nPool],0);
+    }
+    else
+    {
+        ptrPool[nPool]->WaitThreadsEnd();
+    }
 
-	return(out);	
+    return(out);
 }
+#else
+bool ThreadPoolInterface::StartThreadsCore(int8_t nPool)
+{
+    if ((!ThreadPoolRequested[nPool]) || ThreadPoolReleased[nPool] || ThreadWaitEnd[nPool] || ThreadPoolWaitFree[nPool]) return(false);
+
+    if (JobsRunning[nPool]) return(true);
+
+    bool out=ptrPool[nPool]->StartThreads();
+
+    if (out)
+    {
+        JobsRunning[nPool]=true;
+        ResetEvent(JobsEnded[nPool]);
+    }
+
+    return(out);
+}
+#endif
 
 
 bool ThreadPoolInterface::WaitThreadsEnd(uint32_t UserId)
@@ -1634,7 +1784,7 @@ bool ThreadPoolInterface::WaitThreadsEnd(uint32_t UserId)
 		int8_t nPool=TabId[index].UsedPool[i];
 
 		if ((nPool>=0) && (nPool<(int8_t)NbrePool) && (ThreadPoolUserId[nPool]==UserId))
-			ok=ok && WaitThreadsEndCore(UserId,nPool,i);
+			ok=WaitThreadsEndCore(UserId,nPool,i) && ok;
 
 		index=GetUserIdIndex(UserId);
 		if ((!Status_Ok) || (index==-1) || (TabId[index].NbrePool==0))
@@ -1658,7 +1808,7 @@ bool ThreadPoolInterface::WaitThreadsEnd(uint32_t UserId,int8_t idxPool)
 
 	int32_t index=GetUserIdIndex(UserId);
 
-	if ((!Status_Ok) || Error_Occured || (index==-1))
+	if ((!Status_Ok) || (index==-1))
 	{
 		LeaveCriticalSection(&CriticalSection);
 		return(false);
@@ -1710,11 +1860,17 @@ bool ThreadPoolInterface::WaitThreadsEndCore(uint32_t UserId,int8_t nPool,int8_t
 
 	ThreadWaitEnd[nPool]=false;
 
-	if (out)
-	{
-		JobsRunning[nPool]=false;
-		SetEvent(JobsEnded[nPool]);
-	}
+#ifdef THREADPOOL_WINDOWS10
+    JobsRunning[nPool]=false;
+    InterlockedExchange(JobsEnded[nPool],1);
+    WakeByAddressAll((PVOID)JobsEnded[nPool]);
+#else
+    if (out)
+    {
+        JobsRunning[nPool]=false;
+        SetEvent(JobsEnded[nPool]);
+    }
+#endif
 
 	return(out);
 }
@@ -1722,92 +1878,126 @@ bool ThreadPoolInterface::WaitThreadsEndCore(uint32_t UserId,int8_t nPool,int8_t
 
 bool ThreadPoolInterface::GetThreadPoolStatus(uint32_t UserId,int8_t idxPool,int8_t nPool)
 {
-	if (Status_Ok && (NbrePool>0))
-	{
-		if ((UserId==0) || (TabId.size()==0))
-		{
-			if ((nPool>=0) && (nPool<(int8_t)NbrePool)) return(ptrPool[nPool]->GetThreadPoolStatus());
-			else return(false);
-		}
-		else
-		{
-			int32_t i=GetUserIdIndex(UserId);
 
-			if ((i==-1) || (TabId[i].NbrePool==0) || ((idxPool<0) || (idxPool>=MAX_THREAD_POOL)))
-			{
-				if ((nPool>=0) && (nPool<(int8_t)NbrePool)) return(ptrPool[nPool]->GetThreadPoolStatus());
-				else return(false);
-			}
-			else
-			{
-				if ((TabId[i].UsedPool[idxPool]>=0) && (TabId[i].UsedPool[idxPool]<(int8_t)NbrePool)
-					&& (ThreadPoolUserId[TabId[i].UsedPool[idxPool]]==UserId))
-					return(ptrPool[TabId[i].UsedPool[idxPool]]->GetThreadPoolStatus());
-				else return(false);
-			}
-		}
-	}
-	else return(false);
+	if (!CSectionOk) return(false);
+
+    EnterCriticalSection(&CriticalSection);
+
+    bool out=false;
+
+    if (Status_Ok && (NbrePool>0))
+    {
+        if ((UserId==0) || (TabId.size()==0))
+        {
+            if ((nPool>=0) && (nPool<(int8_t)NbrePool))
+                out=ptrPool[nPool]->GetThreadPoolStatus();
+        }
+        else
+        {
+            int32_t i=GetUserIdIndex(UserId);
+
+            if ((i==-1) || (TabId[i].NbrePool==0) ||
+                (idxPool<0) || (idxPool>=MAX_THREAD_POOL))
+            {
+                if ((nPool>=0) && (nPool<(int8_t)NbrePool))
+                    out=ptrPool[nPool]->GetThreadPoolStatus();
+            }
+            else
+            {
+                const int8_t nP=TabId[i].UsedPool[idxPool];
+
+                if ((nP>=0) && (nP<(int8_t)NbrePool) &&
+                    (ThreadPoolUserId[nP]==UserId))
+                    out=ptrPool[nP]->GetThreadPoolStatus();
+            }
+        }
+    }
+
+    LeaveCriticalSection(&CriticalSection);
+
+    return(out);
 }
 
 
 uint8_t ThreadPoolInterface::GetCurrentThreadAllocated(uint32_t UserId,int8_t idxPool,int8_t nPool)
 {
-	if (Status_Ok && (NbrePool>0))
-	{
-		if ((UserId==0) || (TabId.size()==0))
-		{
-			if ((nPool>=0) && (nPool<(int8_t)NbrePool)) return(ptrPool[nPool]->GetCurrentThreadAllocated());
-			else return(0);
-		}
-		else
-		{
-			int32_t i=GetUserIdIndex(UserId);
+    if (!CSectionOk) return(0);
 
-			if ((i==-1) || (TabId[i].NbrePool==0) || ((idxPool<0) || (idxPool>=MAX_THREAD_POOL)))
-			{
-				if ((nPool>=0) && (nPool<(int8_t)NbrePool)) return(ptrPool[nPool]->GetCurrentThreadAllocated());
-				else return(0);
-			}
-			else
-			{
-				if ((TabId[i].UsedPool[idxPool]>=0) && (TabId[i].UsedPool[idxPool]<(int8_t)NbrePool))
-					return(ptrPool[TabId[i].UsedPool[idxPool]]->GetCurrentThreadAllocated());
-				else return(0);
-			}
-		}
-	}
-	else return(0);
+    EnterCriticalSection(&CriticalSection);
+
+    uint8_t out=0;
+
+    if (Status_Ok && (NbrePool>0))
+    {
+        if ((UserId==0) || (TabId.size()==0))
+        {
+            if ((nPool>=0) && (nPool<(int8_t)NbrePool))
+                out=ptrPool[nPool]->GetCurrentThreadAllocated();
+        }
+        else
+        {
+            int32_t i=GetUserIdIndex(UserId);
+
+            if ((i==-1) || (TabId[i].NbrePool==0) ||
+                (idxPool<0) || (idxPool>=MAX_THREAD_POOL))
+            {
+                if ((nPool>=0) && (nPool<(int8_t)NbrePool))
+                    out=ptrPool[nPool]->GetCurrentThreadAllocated();
+            }
+            else
+            {
+                const int8_t nP=TabId[i].UsedPool[idxPool];
+
+                if ((nP>=0) && (nP<(int8_t)NbrePool))
+                    out=ptrPool[nP]->GetCurrentThreadAllocated();
+            }
+        }
+    }
+
+    LeaveCriticalSection(&CriticalSection);
+
+    return(out);
 }
 
 
 uint8_t ThreadPoolInterface::GetCurrentThreadUsed(uint32_t UserId,int8_t idxPool,int8_t nPool)
 {
-	if (Status_Ok && (NbrePool>0))
-	{
-		if ((UserId==0) || (TabId.size()==0))
-		{
-			if ((nPool>=0) && (nPool<(int8_t)NbrePool)) return(ptrPool[nPool]->GetCurrentThreadUsed());
-			else return(0);
-		}
-		else
-		{
-			int32_t i=GetUserIdIndex(UserId);
+    if (!CSectionOk) return(0);
 
-			if ((i==-1) || (TabId[i].NbrePool==0) || ((idxPool<0) || (idxPool>=MAX_THREAD_POOL)))
-			{
-				if ((nPool>=0) && (nPool<(int8_t)NbrePool)) return(ptrPool[nPool]->GetCurrentThreadUsed());
-				else return(0);
-			}
-			else
-			{
-				if ((TabId[i].UsedPool[idxPool]>=0) && (TabId[i].UsedPool[idxPool]<(int8_t)NbrePool))
-					return(ptrPool[TabId[i].UsedPool[idxPool]]->GetCurrentThreadUsed());
-				else return(0);
-			}
-		}
-	}
-	else return(0);
+    EnterCriticalSection(&CriticalSection);
+
+    uint8_t out=0;
+
+    if (Status_Ok && (NbrePool>0))
+    {
+        if ((UserId==0) || (TabId.size()==0))
+        {
+            if ((nPool>=0) && (nPool<(int8_t)NbrePool))
+                out=ptrPool[nPool]->GetCurrentThreadUsed();
+        }
+        else
+        {
+            int32_t i=GetUserIdIndex(UserId);
+
+            if ((i==-1) || (TabId[i].NbrePool==0) ||
+                (idxPool<0) || (idxPool>=MAX_THREAD_POOL))
+            {
+                if ((nPool>=0) && (nPool<(int8_t)NbrePool))
+                    out=ptrPool[nPool]->GetCurrentThreadUsed();
+            }
+            else
+            {
+                const int8_t nP=TabId[i].UsedPool[idxPool];
+
+                if ((nP>=0) && (nP<(int8_t)NbrePool))
+                    out=ptrPool[nP]->GetCurrentThreadUsed();
+            }
+        }
+    }
+
+    LeaveCriticalSection(&CriticalSection);
+
+    return(out);
 }
 
 
@@ -1861,12 +2051,22 @@ bool ThreadPoolInterface::DisableAllowSeveral(uint32_t UserId)
 
 bool ThreadPoolInterface::IsAllowedSeveral(uint32_t UserId)
 {
-	if ((!Status_Ok) || (UserId==0) || (NbrePool==0) || (TabId.size()==0)) return(false);
+    if ((!CSectionOk) || (UserId==0)) return(false);
 
-	int32_t i=GetUserIdIndex(UserId);
+    EnterCriticalSection(&CriticalSection);
 
-	if (i!=-1) return(TabId[i].AllowSeveral);
-	else return(false);
+    bool out=false;
+
+    if (Status_Ok && (NbrePool>0) && (TabId.size()>0))
+    {
+        int32_t i=GetUserIdIndex(UserId);
+
+        if (i!=-1) out=TabId[i].AllowSeveral;
+    }
+
+    LeaveCriticalSection(&CriticalSection);
+
+    return(out);
 }
 
 
@@ -2064,68 +2264,121 @@ bool ThreadPoolInterface::ConfigureRetryMaxValue(uint32_t UserId, uint8_t NbreMa
 
 int8_t ThreadPoolInterface::GetPoolAllocated(uint32_t UserId)
 {
-	if ((!Status_Ok) || (UserId==0) || (NbrePool==0) || (TabId.size()==0)) return(-1);
+    if ((!CSectionOk) || (UserId==0)) return(-1);
 
-	int32_t i=GetUserIdIndex(UserId);
+    EnterCriticalSection(&CriticalSection);
 
-	if (i!=-1) return(TabId[i].NbrePool);
-	else return(-1);
+    int8_t out=-1;
+
+    if (Status_Ok && (NbrePool>0) && (TabId.size()>0))
+    {
+        int32_t i=GetUserIdIndex(UserId);
+
+        if (i!=-1) out=TabId[i].NbrePool;
+    }
+
+    LeaveCriticalSection(&CriticalSection);
+
+    return(out);
 }
 
 
 int8_t ThreadPoolInterface::GetPoolNumber(uint32_t UserId,int8_t idxPool)
 {
-	if ((!Status_Ok) || (UserId==0) || (NbrePool==0) || (TabId.size()==0) || (idxPool<0) || (idxPool>=MAX_THREAD_POOL)) return(-1);
+    if ((!CSectionOk) || (UserId==0) || (idxPool<0) || (idxPool>=MAX_THREAD_POOL)) return(-1);
 
-	int32_t i=GetUserIdIndex(UserId);
+    EnterCriticalSection(&CriticalSection);
 
-	int8_t valret=-1;
+    int8_t valret=-1;
 
-	if (i!=-1)
-	{
-		int8_t nPool=TabId[i].UsedPool[idxPool];
+    if (Status_Ok && (NbrePool>0) && (TabId.size()>0))
+    {
+        int32_t i=GetUserIdIndex(UserId);
 
-		if ((nPool>=0) && (nPool<(int8_t)NbrePool)) valret=nPool;
-	}
+        if (i!=-1)
+        {
+            int8_t nPool=TabId[i].UsedPool[idxPool];
 
-	return(valret);
+            if ((nPool>=0) && (nPool<(int8_t)NbrePool))
+                valret=nPool;
+        }
+    }
+
+    LeaveCriticalSection(&CriticalSection);
+
+    return(valret);
 }
 
 
 int8_t ThreadPoolInterface::GetPoolIndex(uint32_t UserId,int8_t nPool)
 {
-	if ((!Status_Ok) || (UserId==0) || (NbrePool==0) || (TabId.size()==0) || (nPool<0) || (nPool>=(int8_t)NbrePool)) return(-1);
+    if ((!CSectionOk) || (UserId==0) || (nPool<0)) return(-1);
 
-	int32_t i=GetUserIdIndex(UserId);
+    EnterCriticalSection(&CriticalSection);
 
-	int8_t valret=-1;
+    int8_t valret=-1;
 
-	if (i!=-1)
-	{
-		if (TabId[i].NbrePool>0)
-		{
-			int8_t j=0;
+    if (Status_Ok && (NbrePool>0) && (TabId.size()>0) && (nPool<(int8_t)NbrePool))
+    {
+        int32_t i=GetUserIdIndex(UserId);
 
-			while ((j<MAX_THREAD_POOL) && (TabId[i].UsedPool[j]!=nPool)) j++;
+        if (i!=-1)
+        {
+            if (TabId[i].NbrePool>0)
+            {
+                int8_t j=0;
 
-			if (j<MAX_THREAD_POOL) valret=j;
-		}
-	}
+                while ((j<MAX_THREAD_POOL) &&
+                    (TabId[i].UsedPool[j]!=nPool)) j++;
 
-	return(valret);
+                if (j<MAX_THREAD_POOL) valret=j;
+            }
+        }
+    }
+
+    LeaveCriticalSection(&CriticalSection);
+
+    return(valret);
 }
 
 
-uint8_t ThreadPoolInterface::GetLogicalCPUNumber(void)
+uint16_t ThreadPoolInterface::GetLogicalCPUNumber(void)
 {
-	if (Status_Ok && (NbrePool>0)) return(ptrPool[0]->GetLogicalCPUNumber());
-	else return(0);
+    if (!CSectionOk) return(0);
+
+    EnterCriticalSection(&CriticalSection);
+
+    const uint16_t out = (Status_Ok && (NbrePool>0)) ? ptrPool[0]->GetLogicalCPUNumber():0;
+
+    LeaveCriticalSection(&CriticalSection);
+
+    return(out);
 }
 
 
-uint8_t ThreadPoolInterface::GetPhysicalCoreNumber(void)
+uint16_t ThreadPoolInterface::GetPhysicalCoreNumber(void)
 {
-	if (Status_Ok && (NbrePool>0)) return(ptrPool[0]->GetPhysicalCoreNumber());
-	else return(0);
+    if (!CSectionOk) return(0);
+
+    EnterCriticalSection(&CriticalSection);
+
+    const uint16_t out = (Status_Ok && (NbrePool>0)) ? ptrPool[0]->GetPhysicalCoreNumber():0;
+
+    LeaveCriticalSection(&CriticalSection);
+
+    return(out);
 }
 
+
+int8_t ThreadPoolInterface::GetCurrentPoolCreated(void)
+{
+    if (!CSectionOk) return(-1);
+
+    EnterCriticalSection(&CriticalSection);
+
+    const int8_t out=(Status_Ok) ? NbrePool:-1;
+
+    LeaveCriticalSection(&CriticalSection);
+
+    return(out);
+}

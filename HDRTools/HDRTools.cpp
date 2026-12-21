@@ -15163,6 +15163,9 @@ ConvertYUVtoLinearRGB::ConvertYUVtoLinearRGB(PClip _child,uint8_t _Color,uint8_t
 		fullrange(_fullrange),mpeg2c(_mpeg2c),threads(_threads),sleep(_sleep),HLG_Lb(_HLG_Lb),HLG_Lw(_HLG_Lw),
 		HLGColor(_HLGColor)
 {
+	if (vi.IsFloat16())
+		env->ThrowError("ConvertYUVtoLinearRGB: FLOAT16 is not supported.");	
+
 	UserId=0;
 
 	StaticThreadpoolF=StaticThreadpool;
@@ -17020,6 +17023,9 @@ ConvertLinearRGBtoYUV::ConvertLinearRGBtoYUV(PClip _child,uint8_t _Color,uint8_t
 		fullrange(_fullrange),mpeg2c(_mpeg2c),fastmode(_fastmode),threads(_threads),sleep(_sleep),HLG_Lb(_HLG_Lb),
 		HLG_Lw(_HLG_Lw),HLGColor(_HLGColor)
 {
+	if (vi.IsFloat16())
+		env->ThrowError("ConvertLinearRGBtoYUV: FLOAT16 is not supported.");	
+
 	UserId=0;
 
 	StaticThreadpoolF=StaticThreadpool;
@@ -18395,6 +18401,9 @@ ConvertYUVtoXYZ::ConvertYUVtoXYZ(PClip _child,uint8_t _Color,uint8_t _OutputMode
 		fullrange(_fullrange),mpeg2c(_mpeg2c),threads(_threads),sleep(_sleep),Rx(_Rx),Ry(_Ry),Gx(_Gx),Gy(_Gy),
 		Bx(_Bx),By(_By),Wx(_Wx),Wy(_Wy),HLG_Lb(_HLG_Lb),HLG_Lw(_HLG_Lw),HLGColor(_HLGColor),Crosstalk(_Crosstalk)
 {
+	if (vi.IsFloat16())
+		env->ThrowError("ConvertYUVtoXYZ: FLOAT16 is not supported.");	
+
 	UserId=0;
 
 	StaticThreadpoolF=StaticThreadpool;
@@ -20473,6 +20482,9 @@ ConvertXYZtoYUV::ConvertXYZtoYUV(PClip _child,uint8_t _Color,uint8_t _OutputMode
 		pRx(_pRx),pRy(_pRy),pGx(_pGx),pGy(_pGy),pBx(_pBx),pBy(_pBy),pWx(_pWx),pWy(_pWy),
 		HLG_Lb(_HLG_Lb),HLG_Lw(_HLG_Lw),HLGColor(_HLGColor),Crosstalk(_Crosstalk)
 {
+	if (vi.IsFloat16())
+		env->ThrowError("ConvertXYZtoYUV: FLOAT16 is not supported.");	
+
 	UserId=0;
 
 	StaticThreadpoolF=StaticThreadpool;
@@ -22067,6 +22079,9 @@ ConvertRGBtoXYZ::ConvertRGBtoXYZ(PClip _child,uint8_t _Color,uint8_t _OutputMode
 		Bx(_Bx),By(_By),Wx(_Wx),Wy(_Wy),HLG_Lb(_HLG_Lb),HLG_Lw(_HLG_Lw),HLGColor(_HLGColor),
 		Crosstalk(_Crosstalk)
 {
+	if (vi.IsFloat16())
+		env->ThrowError("ConvertRGBtoXYZ: FLOAT16 is not supported.");	
+
 	UserId=0;
 
 	StaticThreadpoolF=StaticThreadpool;
@@ -23864,6 +23879,9 @@ ConvertXYZtoRGB::ConvertXYZtoRGB(PClip _child,uint8_t _Color,uint8_t _OutputMode
 		pRx(_pRx),pRy(_pRy),pGx(_pGx),pGy(_pGy),pBx(_pBx),pBy(_pBy),pWx(_pWx),pWy(_pWy),
 		HLG_Lb(_HLG_Lb),HLG_Lw(_HLG_Lw),HLGColor(_HLGColor),Crosstalk(_Crosstalk)
 {
+	if (vi.IsFloat16())
+		env->ThrowError("ConvertXYZtoRGB: FLOAT16 is not supported.");	
+
 	UserId=0;
 
 	StaticThreadpoolF=StaticThreadpool;
@@ -25163,6 +25181,9 @@ ConvertXYZ_Scale_HDRtoSDR::ConvertXYZ_Scale_HDRtoSDR(PClip _child,float _Coeff_X
 	GenericVideoFilter(_child),Coeff_X(_Coeff_X),
 		Coeff_Y(_Coeff_Y),Coeff_Z(_Coeff_Z),threads(_threads),sleep(_sleep)
 {
+	if (vi.IsFloat16())
+		env->ThrowError("ConvertXYZ_Scale_HDRtoSDR: FLOAT16 is not supported.");	
+
 	UserId=0;
 
 	StaticThreadpoolF=StaticThreadpool;
@@ -25485,6 +25506,9 @@ ConvertXYZ_Scale_SDRtoHDR::ConvertXYZ_Scale_SDRtoHDR(PClip _child,float _Coeff_X
 	Coeff_X(_Coeff_X),Coeff_Y(_Coeff_Y),Coeff_Z(_Coeff_Z),
 		GenericVideoFilter(_child),threads(_threads),sleep(_sleep)
 {
+	if (vi.IsFloat16())
+		env->ThrowError("ConvertXYZ_Scale_SDRtoHDR: FLOAT16 is not supported.");	
+
 	UserId=0;
 
 	StaticThreadpoolF=StaticThreadpool;
@@ -25818,6 +25842,9 @@ ConvertXYZ_Hable_HDRtoSDR::ConvertXYZ_Hable_HDRtoSDR(PClip _child,double _exp_X,
 		pRx(_pRx),pRy(_pRy),pGx(_pGx),pGy(_pGy),pBx(_pBx),pBy(_pBy),pWx(_pWx),pWy(_pWy),fastmode(_fastmode),
 		threads(_threads),sleep(_sleep)
 {
+	if (vi.IsFloat16())
+		env->ThrowError("ConvertXYZ_Hable_HDRtoSDR: FLOAT16 is not supported.");	
+
 	UserId=0;
 
 	StaticThreadpoolF=StaticThreadpool;
@@ -26243,6 +26270,9 @@ ConvertRGB_Hable_HDRtoSDR::ConvertRGB_Hable_HDRtoSDR(PClip _child,double _exp_R,
 		exp_B(_exp_B),w_B(_w_B),a_B(_a_B),b_B(_b_B),c_B(_c_B),d_B(_d_B),e_B(_e_B),f_B(_f_B),
 		fastmode(_fastmode),threads(_threads),sleep(_sleep)
 {
+	if (vi.IsFloat16())
+		env->ThrowError("ConvertRGB_Hable_HDRtoSDR: FLOAT16 is not supported.");	
+
 	UserId=0;
 
 	StaticThreadpoolF=StaticThreadpool;
@@ -26647,6 +26677,9 @@ ConvertXYZ_Mobius_HDRtoSDR::ConvertXYZ_Mobius_HDRtoSDR(PClip _child,double _exp_
 		pRx(_pRx),pRy(_pRy),pGx(_pGx),pGy(_pGy),pBx(_pBx),pBy(_pBy),pWx(_pWx),pWy(_pWy),fastmode(_fastmode),
 		threads(_threads),sleep(_sleep)
 {
+	if (vi.IsFloat16())
+		env->ThrowError("ConvertXYZ_Mobius_HDRtoSDR: FLOAT16 is not supported.");	
+
 	UserId=0;
 
 	StaticThreadpoolF=StaticThreadpool;
@@ -27074,6 +27107,9 @@ ConvertRGB_Mobius_HDRtoSDR::ConvertRGB_Mobius_HDRtoSDR(PClip _child,double _exp_
 		exp_G(_exp_G),trans_G(_trans_G),peak_G(_peak_G),exp_B(_exp_B),trans_B(_trans_B),peak_B(_peak_B),
 		fastmode(_fastmode),threads(_threads),sleep(_sleep)
 {
+	if (vi.IsFloat16())
+		env->ThrowError("ConvertXYZ_Mobius_HDRtoSDR: FLOAT16 is not supported.");	
+
 	UserId=0;
 
 	StaticThreadpoolF=StaticThreadpool;
@@ -27482,6 +27518,9 @@ ConvertXYZ_Reinhard_HDRtoSDR::ConvertXYZ_Reinhard_HDRtoSDR(PClip _child,double _
 		pRx(_pRx),pRy(_pRy),pGx(_pGx),pGy(_pGy),pBx(_pBx),pBy(_pBy),pWx(_pWx),pWy(_pWy),fastmode(_fastmode),
 		threads(_threads),sleep(_sleep)
 {
+	if (vi.IsFloat16())
+		env->ThrowError("ConvertXYZ_Reinhard_HDRtoSDR: FLOAT16 is not supported.");	
+
 	UserId=0;
 
 	StaticThreadpoolF=StaticThreadpool;
@@ -27905,6 +27944,9 @@ ConvertRGB_Reinhard_HDRtoSDR::ConvertRGB_Reinhard_HDRtoSDR(PClip _child,double _
 		exp_G(_exp_G),contr_G(_contr_G),peak_G(_peak_G),exp_B(_exp_B),contr_B(_contr_B),peak_B(_peak_B),
 		fastmode(_fastmode),threads(_threads),sleep(_sleep)
 {
+	if (vi.IsFloat16())
+		env->ThrowError("ConvertRGB_Reinhard_HDRtoSDR: FLOAT16 is not supported.");	
+
 	UserId=0;
 
 	StaticThreadpoolF=StaticThreadpool;
@@ -28306,6 +28348,9 @@ ConvertLinearRGBtoYUV_BT2446_A_HDRtoSDR::ConvertLinearRGBtoYUV_BT2446_A_HDRtoSDR
 	GenericVideoFilter(_child),Lhdr(_Lhdr),Lsdr(_Lsdr),CoeffAdj(_CoeffAdj),
 		fastmode(_fastmode),threads(_threads),sleep(_sleep)
 {
+	if (vi.IsFloat16())
+		env->ThrowError("ConvertLinearRGBtoYUV_BT2446_A_HDRtoSDR: FLOAT16 is not supported.");	
+
 	UserId=0;
 
 	StaticThreadpoolF=StaticThreadpool;
@@ -28715,6 +28760,9 @@ ConverXYZ_BT2446_C_HDRtoSDR::ConverXYZ_BT2446_C_HDRtoSDR(PClip _child,bool _Chro
 	pRx(_pRx),pRy(_pRy),pGx(_pGx),pGy(_pGy),pBx(_pBx),pBy(_pBy),pWx(_pWx),pWy(_pWy),
 	fastmode(_fastmode),threads(_threads),sleep(_sleep)
 {
+	if (vi.IsFloat16())
+		env->ThrowError("ConverXYZ_BT2446_C_HDRtoSDR: FLOAT16 is not supported.");	
+
 	UserId=0;
 
 	StaticThreadpoolF=StaticThreadpool;
@@ -29422,6 +29470,9 @@ ConvertXYZ_ACES_HDRtoSDR::ConvertXYZ_ACES_HDRtoSDR(PClip _child,double _a_X,doub
 		pRx(_pRx),pRy(_pRy),pGx(_pGx),pGy(_pGy),pBx(_pBx),pBy(_pBy),pWx(_pWx),pWy(_pWy),fastmode(_fastmode),
 		threads(_threads),sleep(_sleep)
 {
+	if (vi.IsFloat16())
+		env->ThrowError("ConvertXYZ_ACES_HDRtoSDR: FLOAT16 is not supported.");	
+
 	UserId=0;
 
 	StaticThreadpoolF=StaticThreadpool;
@@ -29843,6 +29894,9 @@ ConvertRGB_ACES_HDRtoSDR::ConvertRGB_ACES_HDRtoSDR(PClip _child,double _a_R,doub
 		exp_R(_exp_R),exp_G(_exp_G),exp_B(_exp_B),
 		fastmode(_fastmode),threads(_threads),sleep(_sleep)
 {
+	if (vi.IsFloat16())
+		env->ThrowError("ConvertRGB_ACES_HDRtoSDR: FLOAT16 is not supported.");	
+
 	UserId=0;
 
 	StaticThreadpoolF=StaticThreadpool;
